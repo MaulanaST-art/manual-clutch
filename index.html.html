@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tanjakan Kopling - Simulasi Truk Manual</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Reset dan optimasi khusus layar sentuh HP */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            touch-action: none;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        /* Styling track pedal vertikal */
+        .pedal-track {
+            position: relative;
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(148, 163, 184, 0.35);
+            border-radius: 14px;
+            overflow: hidden;
+            touch-action: none;
+            box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.6);
+        }
+        .pedal-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            transition: height 0.03s linear;
+            pointer-events: none;
+        }
+        .pedal-knob {
+            position: absolute;
+            left: 4px;
+            right: 4px;
+            height: 16px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            transform: translateY(50%);
+        }
+        .biting-zone {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 35%;
+            height: 20%;
+            background: rgba(250, 204, 21, 0.25);
+            border-top: 1px dashed rgba(250, 204, 21, 0.85);
+            border-bottom: 1px dashed rgba(250, 204, 21, 0.85);
+            pointer-events: none;
+        }
+        /* Animasi peringatan */
+        @keyframes pulse-fast {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .animate-pulse-fast {
+            animation: pulse-fast 0.6s infinite;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-slate-950 text-white">
+
+    <!-- AREA ATAS: DASHBOARD & CANVAS -->
+    <div class="relative flex-1 min-h-0 w-full overflow-hidden">
+        <!-- Canvas Game -->
+        <canvas id="game-canvas"></canvas>
+
+        <!-- HUD Dashboard Minimalis di Atas -->
+        <div class="absolute top-0 left-0 right-0 p-2 sm:p-3 flex justify-between items-start gap-2 pointer-events-none">
+            <!-- Panel Kiri: RPM, Kecepatan, Gigi -->
+            <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-xl p-2 flex items-center gap-2 sm:gap-3 shadow-lg">
+                <!-- Gigi -->
+                <div class="flex flex-col items-center justify-center bg-slate-800 border border-slate-600 rounded-lg w-10 h-11 sm:w-12 sm:h-12">
+                    <span class="text-[9px] text-slate-400 leading-none">GIGI</span>
+                    <span id="hud-gear" class="text-xl sm:text-2xl font-black text-amber-400 leading-tight">N</span>
+                </div>
+                <!-- Kecepatan & RPM -->
+                <div class="flex flex-col gap-1 min-w-[92px] sm:min-w-[115px]">
+                    <div class="flex justify-between items-baseline">
+                        <span id="hud-speed" class="text-base sm:text-lg font-bold leading-none">0</span>
+                        <span class="text-[10px] text-slate-400">km/h</span>
+                        <span id="hud-rpm-text" class="text-[10px] text-emerald-400 font-mono ml-1">850 RPM</span>
+                    </div>
+                    <!-- Bar RPM -->
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700 relative">
+                        <div id="hud-rpm-bar" class="h-full bg-emerald-500 transition-all duration-75" style="width: 14%;"></div>
+                        <!-- Garis Redline -->
+                        <div class="absolute top-0 bottom-0 right-[18%] w-[2px] bg-red-500"></div>
+                    </div>
+                    <!-- Bar Panas Kopling -->
+                    <div class="flex items-center gap-1">
+                        <span class="text-[9px] text-slate-400">KOPL</span>
+                        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="hud-clutch-temp" class="h-full bg-sky-400 transition-all duration-100" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel Tengah: Jarak & Status Mesin -->
+            <div class="flex flex-col items-center gap-1">
+                <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-xl px-2.5 py-1.5 flex items-center gap-2 shadow-lg">
+                    <span class="text-[10px] text-slate-300 font-semibold">JARAK</span>
+                    <div class="w-16 sm:w-28 h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                        <div id="hud-progress" class="h-full bg-gradient-to-r from-emerald-500 to-amber-400" style="width: 0%;"></div>
+                    </div>
+                    <span id="hud-dist-text" class="text-[10px] font-mono text-amber-300">0%</span>
+                </div>
+                <div id="hud-status-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    MESIN ON
+                </div>
+            </div>
+
+            <!-- Panel Kanan: Kemiringan & Suara -->
+            <div class="flex items-center gap-1.5 pointer-events-auto">
+                <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-xl px-2 py-1.5 flex flex-col items-center min-w-[48px] shadow-lg pointer-events-none">
+                    <span class="text-[8px] text-slate-400">TANJAKAN</span>
+                    <span id="hud-slope" class="text-xs sm:text-sm font-bold text-slate-200">0%</span>
+                </div>
+                <button id="btn-sound" class="bg-slate-900/85 hover:bg-slate-800 border border-slate-700/70 rounded-xl w-9 h-9 flex items-center justify-center text-sm shadow-lg active:scale-95 transition">
+                    🔇
+                </button>
+                <button id="btn-reset-top" class="bg-slate-900/85 hover:bg-slate-800 border border-slate-700/70 rounded-xl w-9 h-9 flex items-center justify-center text-sm shadow-lg active:scale-95 transition" title="Ulang">
+                    🔄
+                </button>
+            </div>
+        </div>
+
+        <!-- Banner Peringatan / Instruksi Tengah -->
+        <div id="banner-alert" class="hidden absolute top-20 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full font-bold text-xs sm:text-sm tracking-wide shadow-xl border pointer-events-none whitespace-nowrap z-10">
+        </div>
+
+        <!-- Overlay Countdown STOP Zone -->
+        <div id="stop-zone-overlay" class="hidden absolute top-28 left-1/2 -translate-x-1/2 bg-red-600/90 border-2 border-red-300 rounded-2xl px-4 py-2 text-center shadow-2xl pointer-events-none z-10">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-red-100">WAJIB BERHENTI DI TANJAKAN</div>
+            <div id="stop-countdown" class="text-2xl font-black text-white">3.0s</div>
+            <div class="text-[10px] text-red-100">Injak Rem / Rem Tangan + Kopling</div>
+        </div>
+
+        <!-- Modal Start / Game Over / Finish -->
+        <div id="modal-overlay" class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 z-30">
+            <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 text-center shadow-2xl">
+                <div id="modal-icon" class="text-4xl mb-2">🚛⛰️</div>
+                <h1 id="modal-title" class="text-xl sm:text-2xl font-black text-white mb-1">Tanjakan Kopling</h1>
+                <p id="modal-desc" class="text-xs sm:text-sm text-slate-300 mb-4 leading-relaxed">
+                    Antar muatan berat melewati tanjakan curam! Berhenti di <b>Zona Merah</b> selama 3 detik, lalu lakukan start dengan <b>setengah kopling (area kuning)</b> + gas tanpa mesin mati (STALL).
+                </p>
+                <div class="grid grid-cols-3 gap-2 text-[10px] text-slate-300 bg-slate-800/70 p-2.5 rounded-xl mb-4 border border-slate-700/60">
+                    <div>
+                        <span class="block font-bold text-amber-400">KOPLING</span>
+                        Tahan di zona kuning (35–55%)
+                    </div>
+                    <div>
+                        <span class="block font-bold text-rose-400">REM / HANDBRAKE</span>
+                        Tahan agar tak mundur
+                    </div>
+                    <div>
+                        <span class="block font-bold text-emerald-400">GAS</span>
+                        Jaga RPM sebelum lepas kopling
+                    </div>
+                </div>
+                <button id="btn-modal-action" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm tracking-wide shadow-lg active:scale-95 transition">
+                    MULAI BERMAIN
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AREA BAWAH: KONTROL MULTI-TOUCH HP (PEDAL + PERSNELING + STARTER) -->
+    <div class="h-[40%] min-h-[210px] max-h-[270px] w-full bg-slate-900 border-t-2 border-slate-800 p-2 sm:p-3 flex gap-2 sm:gap-3 justify-between items-stretch z-20">
+        
+        <!-- KIRI: 3 PEDAL VERTIKAL MULTI-TOUCH -->
+        <div class="flex-1 flex gap-2 sm:gap-3 max-w-[340px]">
+            <!-- Pedal KOPLING (CLUTCH) -->
+            <div class="flex-1 flex flex-col items-center gap-1">
+                <div class="flex justify-between w-full px-0.5 text-[10px] font-bold">
+                    <span class="text-amber-400">KOPL</span>
+                    <span id="val-clutch" class="text-slate-300 font-mono">0%</span>
+                </div>
+                <div id="pedal-clutch" class="pedal-track w-full flex-1" data-pedal="clutch">
+                    <!-- Zona Biting Point (35% - 55%) -->
+                    <div class="biting-zone flex items-center justify-center">
+                        <span class="text-[8px] font-bold text-amber-200/80 tracking-wider">BITE</span>
+                    </div>
+                    <div id="fill-clutch" class="pedal-fill bg-gradient-to-t from-amber-600/90 to-yellow-400/90" style="height: 0%;"></div>
+                    <div id="knob-clutch" class="pedal-knob" style="bottom: 0%;"></div>
+                </div>
+                <span class="text-[9px] text-slate-400">Injak ↑</span>
+            </div>
+
+            <!-- Pedal REM (BRAKE) -->
+            <div class="flex-1 flex flex-col items-center gap-1">
+                <div class="flex justify-between w-full px-0.5 text-[10px] font-bold">
+                    <span class="text-rose-400">REM</span>
+                    <span id="val-brake" class="text-slate-300 font-mono">0%</span>
+                </div>
+                <div id="pedal-brake" class="pedal-track w-full flex-1" data-pedal="brake">
+                    <div id="fill-brake" class="pedal-fill bg-gradient-to-t from-rose-700/90 to-red-400/90" style="height: 0%;"></div>
+                    <div id="knob-brake" class="pedal-knob" style="bottom: 0%;"></div>
+                </div>
+                <span class="text-[9px] text-slate-400">Tekan ↑</span>
+            </div>
+
+            <!-- Pedal GAS (THROTTLE) -->
+            <div class="flex-1 flex flex-col items-center gap-1">
+                <div class="flex justify-between w-full px-0.5 text-[10px] font-bold">
+                    <span class="text-emerald-400">GAS</span>
+                    <span id="val-gas" class="text-slate-300 font-mono">0%</span>
+                </div>
+                <div id="pedal-gas" class="pedal-track w-full flex-1" data-pedal="gas">
+                    <div id="fill-gas" class="pedal-fill bg-gradient-to-t from-emerald-700/90 to-green-400/90" style="height: 0%;"></div>
+                    <div id="knob-gas" class="pedal-knob" style="bottom: 0%;"></div>
+                </div>
+                <span class="text-[9px] text-slate-400">Gas ↑</span>
+            </div>
+        </div>
+
+        <!-- KANAN: PERSNELING MANUAL, REM TANGAN, STARTER -->
+        <div class="w-[140px] sm:w-[175px] flex flex-col justify-between gap-1.5">
+            <!-- Tombol Starter & Handbrake -->
+            <div class="grid grid-cols-2 gap-1.5">
+                <button id="btn-starter" class="py-2 px-1 rounded-xl border border-emerald-500/60 bg-emerald-600/20 text-emerald-300 font-bold text-[10px] flex flex-col items-center justify-center active:scale-95 transition">
+                    <span class="text-sm leading-none">🔑</span>
+                    <span>STARTER</span>
+                </button>
+                <button id="btn-handbrake" class="py-2 px-1 rounded-xl border border-rose-500/80 bg-rose-600 text-white font-bold text-[10px] flex flex-col items-center justify-center active:scale-95 transition shadow-lg">
+                    <span class="text-sm leading-none">🅿️</span>
+                    <span id="hb-label">HB: ON</span>
+                </button>
+            </div>
+
+            <!-- Persneling (Gear Shifter) -->
+            <div class="flex-1 bg-slate-800/80 border border-slate-700 rounded-xl p-1.5 flex flex-col justify-between">
+                <div class="text-[9px] text-center text-slate-400 font-bold tracking-wider">PERSNELING</div>
+                <div class="grid grid-cols-3 gap-1 flex-1 mt-1">
+                    <button class="gear-btn rounded-lg font-black text-xs bg-slate-700 hover:bg-slate-600 border border-slate-600 active:scale-95 transition" data-gear="1">1</button>
+                    <button class="gear-btn rounded-lg font-black text-xs bg-slate-700 hover:bg-slate-600 border border-slate-600 active:scale-95 transition" data-gear="2">2</button>
+                    <button class="gear-btn rounded-lg font-black text-xs bg-slate-700 hover:bg-slate-600 border border-slate-600 active:scale-95 transition" data-gear="3">3</button>
+                    <button class="gear-btn col-span-2 rounded-lg font-black text-xs bg-amber-500 text-slate-950 border border-amber-300 active:scale-95 transition" data-gear="0">N (NETRAL)</button>
+                    <button class="gear-btn rounded-lg font-black text-xs bg-slate-700 hover:bg-slate-600 border border-slate-600 text-rose-300 active:scale-95 transition" data-gear="-1">R</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * SISTEM AUDIO SEDERHANA (Web Audio API)
+         * Menghasilkan suara mesin truk diesel berdasarkan RPM, starter, dan stall.
+         */
+        class EngineAudio {
+            constructor() {
+                this.ctx = null;
+                this.osc = null;
+                this.osc2 = null;
+                this.gain = null;
+                this.enabled = false;
+                this.initialized = false;
+            }
+            init() {
+                if (this.initialized) return;
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                    this.gain = this.ctx.createGain();
+                    this.gain.gain.value = 0;
+
+                    this.filter = this.ctx.createBiquadFilter();
+                    this.filter.type = 'lowpass';
+                    this.filter.frequency.value = 260;
+
+                    this.osc = this.ctx.createOscillator();
+                    this.osc.type = 'sawtooth';
+                    this.osc.frequency.value = 45;
+
+                    this.osc2 = this.ctx.createOscillator();
+                    this.osc2.type = 'triangle';
+                    this.osc2.frequency.value = 90;
+
+                    this.osc.connect(this.filter);
+                    this.osc2.connect(this.filter);
+                    this.filter.connect(this.gain);
+                    this.gain.connect(this.ctx.destination);
+
+                    this.osc.start();
+                    this.osc2.start();
+                    this.initialized = true;
+                } catch (e) {
+                    console.warn('Web Audio tidak didukung:', e);
+                }
+            }
+            toggle() {
+                this.init();
+                if (!this.ctx) return false;
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                this.enabled = !this.enabled;
+                if (!this.enabled && this.gain) {
+                    this.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+                }
+                return this.enabled;
+            }
+            update(rpm, engineOn, throttle) {
+                if (!this.enabled || !this.ctx || !this.gain) return;
+                const now = this.ctx.currentTime;
+                if (!engineOn) {
+                    this.gain.gain.setTargetAtTime(0, now, 0.08);
+                    return;
+                }
+                const normRpm = Math.max(0.1, rpm / 5000);
+                const baseFreq = 36 + normRpm * 135;
+                this.osc.frequency.setTargetAtTime(baseFreq, now, 0.04);
+                this.osc2.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.04);
+                this.filter.frequency.setTargetAtTime(180 + normRpm * 600 + throttle * 300, now, 0.05);
+                this.gain.gain.setTargetAtTime(0.06 + throttle * 0.05, now, 0.05);
+            }
+            playTone(freq, duration, type = 'square') {
+                if (!this.enabled || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.value = freq;
+                g.gain.setValueAtTime(0.1, this.ctx.currentTime);
+                g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(g);
+                g.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            }
+        }
+
+        const audio = new EngineAudio();
+
+        /**
+         * DEFINISI TRACK & ELEVASI JALAN
+         * Satuan x dalam meter dunia game (1 meter ≈ 18 pixel di canvas)
+         */
+        const FINISH_X = 340;
+        const SCALE = 18; // px per meter
+
+        // Fungsi tinggi tanah y(x) dalam meter (naik = positif)
+        function getRoadHeight(x) {
+            if (x <= 35) return 0;
+            // Tanjakan 1 (ringan)
+            if (x <= 85) {
+                const t = (x - 35) / 50;
+                return t * 6.5;
+            }
+            // Datar pendek 1
+            if (x <= 115) return 6.5;
+            // Tanjakan 2 (Curam - Ada Zona STOP 1 di x = 140..158)
+            if (x <= 190) {
+                const t = (x - 115) / 75;
+                return 6.5 + t * 14.5;
+            }
+            // Datar 2
+            if (x <= 220) return 21.0;
+            // Tanjakan 3 (Sangat Curam - Ada Zona STOP 2 di x = 250..268)
+            if (x <= 300) {
+                const t = (x - 220) / 80;
+                return 21.0 + t * 18.0;
+            }
+            // Datar Finis
+            return 39.0;
+        }
+
+        // Kemiringan sudut jalan (radian)
+        function getRoadAngle(x) {
+            const dx = 0.5;
+            const y1 = getRoadHeight(x - dx);
+            const y2 = getRoadHeight(x + dx);
+            return Math.atan2(y2 - y1, dx * 2);
+        }
+
+        // Daftar zona wajib berhenti di tanjakan
+        const STOP_ZONES = [
+            { id: 1, xStart: 138, xEnd: 158, cleared: false, timer: 3.0, label: 'STOP 1' },
+            { id: 2, xStart: 248, xEnd: 268, cleared: false, timer: 3.0, label: 'STOP 2' }
+        ];
+
+        /**
+         * STATE KENDARAAN & GAME
+         */
+        const state = {
+            playing: false,
+            gameOver: false,
+            won: false,
+            x: 8,               // Posisi truk (meter)
+            v: 0,               // Kecepatan (m/s)
+            angle: 0,           // Kemiringan truk (rad)
+            rpm: 850,           // RPM mesin
+            idleRpm: 850,
+            maxRpm: 5000,
+            gear: 0,            // -1: R, 0: N, 1, 2, 3
+            engineOn: true,
+            handbrake: true,    // Mulai dengan rem tangan aktif
+            clutch: 0,          // 0 (lepas) .. 1 (injak penuh)
+            brake: 0,           // 0 .. 1
+            gas: 0,             // 0 .. 1
+            clutchTemp: 0,      // 0 .. 100 (panas kopling)
+            cargoTilt: 0,       // Goyangan muatan di bak belakang
+            cargoVel: 0,
+            wheelRot: 0,
+            shake: 0,
+            rollbackStart: null,
+            activeStopZone: null,
+            alertMsg: '',
+            alertColor: 'amber',
+            alertTimer: 0
+        };
+
+        // Rasio torsi per gigi
+        const GEAR_RATIOS = {
+            '-1': -11.5,
+            '0': 0,
+            '1': 12.5,
+            '2': 7.2,
+            '3': 4.5
+        };
+
+        // Referensi DOM
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const hudGear = document.getElementById('hud-gear');
+        const hudSpeed = document.getElementById('hud-speed');
+        const hudRpmText = document.getElementById('hud-rpm-text');
+        const hudRpmBar = document.getElementById('hud-rpm-bar');
+        const hudClutchTemp = document.getElementById('hud-clutch-temp');
+        const hudProgress = document.getElementById('hud-progress');
+        const hudDistText = document.getElementById('hud-dist-text');
+        const hudStatusBadge = document.getElementById('hud-status-badge');
+        const hudSlope = document.getElementById('hud-slope');
+        const bannerAlert = document.getElementById('banner-alert');
+        const stopOverlay = document.getElementById('stop-zone-overlay');
+        const stopCountdown = document.getElementById('stop-countdown');
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalIcon = document.getElementById('modal-icon');
+        const modalTitle = document.getElementById('modal-title');
+        const modalDesc = document.getElementById('modal-desc');
+        const btnModalAction = document.getElementById('btn-modal-action');
+        const btnHandbrake = document.getElementById('btn-handbrake');
+        const hbLabel = document.getElementById('hb-label');
+        const btnStarter = document.getElementById('btn-starter');
+        const btnSound = document.getElementById('btn-sound');
+        const btnResetTop = document.getElementById('btn-reset-top');
+
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = Math.max(300, Math.floor(rect.width));
+            canvas.height = Math.max(200, Math.floor(rect.height));
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        /**
+         * SISTEM MULTI-TOUCH PEDAL SLIDER (Pointer Events per pointerId)
+         * Memungkinkan pemain menggeser Kopling, Rem, dan Gas bersamaan di HP
+         */
+        const activePointers = new Map(); // pointerId -> pedalName
+
+        function updatePedalFromEvent(pedalEl, clientY) {
+            const rect = pedalEl.getBoundingClientRect();
+            // Posisi 0 di bawah, 1 di atas
+            let val = (rect.bottom - clientY) / rect.height;
+            val = Math.max(0, Math.min(1, val));
+            const name = pedalEl.dataset.pedal;
+            state[name] = val;
+            renderPedalUI(name, val);
+        }
+
+        function renderPedalUI(name, val) {
+            const pct = Math.round(val * 100);
+            document.getElementById(`val-${name}`).textContent = `${pct}%`;
+            document.getElementById(`fill-${name}`).style.height = `${pct}%`;
+            document.getElementById(`knob-${name}`).style.bottom = `${pct}%`;
+        }
+
+        document.querySelectorAll('.pedal-track').forEach(el => {
+            el.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                el.setPointerCapture(e.pointerId);
+                activePointers.set(e.pointerId, el);
+                updatePedalFromEvent(el, e.clientY);
+            });
+            el.addEventListener('pointermove', e => {
+                if (activePointers.get(e.pointerId) === el) {
+                    e.preventDefault();
+                    updatePedalFromEvent(el, e.clientY);
+                }
+            });
+            const release = e => {
+                if (activePointers.get(e.pointerId) === el) {
+                    e.preventDefault();
+                    activePointers.delete(e.pointerId);
+                    const name = el.dataset.pedal;
+                    // Saat jari diangkat, pedal kembali ke 0%
+                    state[name] = 0;
+                    renderPedalUI(name, 0);
+                }
+            };
+            el.addEventListener('pointerup', release);
+            el.addEventListener('pointercancel', release);
+        });
+
+        // Kontrol Persneling (Gear)
+        const gearButtons = document.querySelectorAll('.gear-btn');
+        function setGear(newGear) {
+            if (!state.playing) return;
+            // Untuk ganti gigi dari atau ke selain Netral saat mesin hidup, sarankan injak kopling
+            if (state.engineOn && newGear !== state.gear && state.clutch < 0.4 && Math.abs(state.v) > 0.3) {
+                showAlert('Injak KOPLING dulu saat oper gigi!', 'amber', 1.2);
+                audio.playTone(120, 0.15, 'sawtooth');
+                return;
+            }
+            state.gear = newGear;
+            gearButtons.forEach(btn => {
+                const g = parseInt(btn.dataset.gear, 10);
+                if (g === newGear) {
+                    btn.className = 'gear-btn rounded-lg font-black text-xs bg-amber-500 text-slate-950 border border-amber-300 active:scale-95 transition' + (g === 0 ? ' col-span-2' : '');
+                } else {
+                    btn.className = 'gear-btn rounded-lg font-black text-xs bg-slate-700 hover:bg-slate-600 border border-slate-600 active:scale-95 transition' + (g === 0 ? ' col-span-2' : '') + (g === -1 ? ' text-rose-300' : '');
+                }
+            });
+            audio.playTone(220, 0.06, 'triangle');
+        }
+        gearButtons.forEach(btn => {
+            btn.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                setGear(parseInt(btn.dataset.gear, 10));
+            });
+        });
+
+        // Tombol Handbrake
+        function updateHandbrakeUI() {
+            if (state.handbrake) {
+                btnHandbrake.className = 'py-2 px-1 rounded-xl border border-rose-400 bg-rose-600 text-white font-bold text-[10px] flex flex-col items-center justify-center active:scale-95 transition shadow-lg';
+                hbLabel.textContent = 'HB: ON';
+            } else {
+                btnHandbrake.className = 'py-2 px-1 rounded-xl border border-slate-600 bg-slate-800 text-slate-300 font-bold text-[10px] flex flex-col items-center justify-center active:scale-95 transition';
+                hbLabel.textContent = 'HB: OFF';
+            }
+        }
+        btnHandbrake.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            state.handbrake = !state.handbrake;
+            updateHandbrakeUI();
+            audio.playTone(state.handbrake ? 180 : 320, 0.07, 'square');
+        });
+
+        // Tombol Starter Mesin
+        btnStarter.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            if (!state.playing) return;
+            if (state.engineOn) {
+                state.engineOn = false;
+                state.rpm = 0;
+                showAlert('Mesin dimatikan', 'slate', 1.0);
+            } else {
+                // Jika gigi masuk, harus injak kopling agar bisa starter
+                if (state.gear !== 0 && state.clutch < 0.5) {
+                    showAlert('Netralkan gigi (N) atau injak KOPLING!', 'rose', 1.8);
+                    audio.playTone(110, 0.25, 'sawtooth');
+                    state.shake = 5;
+                    return;
+                }
+                state.engineOn = true;
+                state.rpm = state.idleRpm + 400;
+                audio.playTone(160, 0.25, 'triangle');
+                showAlert('Mesin Hidup! Siap jalan', 'emerald', 1.2);
+            }
+        });
+
+        // Toggle Suara
+        btnSound.addEventListener('click', () => {
+            const on = audio.toggle();
+            btnSound.textContent = on ? '🔊' : '🔇';
+        });
+
+        // Reset / Mulai Game
+        function resetGame() {
+            state.playing = true;
+            state.gameOver = false;
+            state.won = false;
+            state.x = 8;
+            state.v = 0;
+            state.angle = 0;
+            state.rpm = state.idleRpm;
+            state.gear = 0;
+            state.engineOn = true;
+            state.handbrake = true;
+            state.clutch = 0;
+            state.brake = 0;
+            state.gas = 0;
+            state.clutchTemp = 0;
+            state.cargoTilt = 0;
+            state.cargoVel = 0;
+            state.rollbackStart = null;
+            state.activeStopZone = null;
+            state.alertTimer = 0;
+            STOP_ZONES.forEach(z => {
+                z.cleared = false;
+                z.timer = 3.0;
+            });
+            renderPedalUI('clutch', 0);
+            renderPedalUI('brake', 0);
+            renderPedalUI('gas', 0);
+            setGear(0);
+            updateHandbrakeUI();
+            stopOverlay.classList.add('hidden');
+            modalOverlay.classList.add('hidden');
+        }
+
+        btnModalAction.addEventListener('click', () => {
+            if (!audio.initialized) {
+                audio.toggle();
+                btnSound.textContent = audio.enabled ? '🔊' : '🔇';
+            }
+            resetGame();
+        });
+        btnResetTop.addEventListener('click', resetGame);
+
+        function showAlert(msg, color = 'amber', duration = 1.5) {
+            state.alertMsg = msg;
+            state.alertColor = color;
+            state.alertTimer = duration;
+            bannerAlert.textContent = msg;
+            const styles = {
+                amber: 'bg-amber-500/90 text-slate-950 border-amber-300',
+                rose: 'bg-rose-600/95 text-white border-rose-300 animate-pulse-fast',
+                emerald: 'bg-emerald-500/90 text-slate-950 border-emerald-200',
+                slate: 'bg-slate-700/90 text-white border-slate-400'
+            };
+            bannerAlert.className = `absolute top-20 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full font-bold text-xs sm:text-sm tracking-wide shadow-xl border pointer-events-none whitespace-nowrap z-10 ${styles[color] || styles.amber}`;
+            bannerAlert.classList.remove('hidden');
+        }
+
+        function triggerGameOver(icon, title, desc, isWin = false) {
+            state.playing = false;
+            state.gameOver = !isWin;
+            state.won = isWin;
+            modalIcon.textContent = icon;
+            modalTitle.textContent = title;
+            modalDesc.innerHTML = desc;
+            btnModalAction.textContent = isWin ? 'MAIN LAGI' : 'COBA LAGI';
+            modalOverlay.classList.remove('hidden');
+            stopOverlay.classList.add('hidden');
+        }
+
+        /**
+         * LOGIKA FISIKA KENDARAAN & KOPLING MANUAL
+         */
+        let lastTime = performance.now();
+
+        function updatePhysics(dt) {
+            if (!state.playing) return;
+
+            const angle = getRoadAngle(state.x);
+            state.angle = angle;
+            const sinA = Math.sin(angle);
+            const g = 9.81;
+
+            // 1. Hitung sambungan kopling (0 = lepas/nyambung penuh, 1 = injak penuh/putus)
+            // Biting point di sekitar clutch 0.35 - 0.55
+            const engagement = Math.max(0, Math.min(1, (0.68 - state.clutch) / 0.45));
+            const ratio = GEAR_RATIOS[String(state.gear)];
+
+            // 2. Kalkulasi RPM target berdasarkan gas & beban kopling
+            let driveAccel = 0;
+            if (state.engineOn) {
+                const freeRpm = state.idleRpm + state.gas * (state.maxRpm - state.idleRpm);
+                if (state.gear === 0 || engagement <= 0.02) {
+                    // Netral atau kopling diinjak penuh
+                    state.rpm += (freeRpm - state.rpm) * Math.min(1, dt * 6);
+                } else {
+                    // Kecepatan roda disamakan ke RPM mesin
+                    const wheelRpm = Math.abs(state.v * ratio * 165);
+                    const targetRpm = freeRpm * (1 - engagement * 0.75) + Math.max(state.idleRpm * 0.5, wheelRpm) * (engagement * 0.75);
+                    state.rpm += (targetRpm - state.rpm) * Math.min(1, dt * 8);
+
+                    // Efek STALL (Mesin Mati) jika kopling dilepas terlalu cepat di RPM rendah
+                    const stallRisk = engagement > 0.65 && Math.abs(state.v) < 0.8 && state.rpm < 720 && state.gas < 0.18;
+                    const stoppedWithoutClutch = engagement > 0.5 && (state.brake > 0.5 || state.handbrake) && Math.abs(state.v) < 0.4;
+
+                    if (stallRisk || stoppedWithoutClutch) {
+                        state.engineOn = false;
+                        state.rpm = 0;
+                        state.shake = 10;
+                        audio.playTone(90, 0.3, 'sawtooth');
+                        showAlert('MESIN MATI (STALL)! Tekan STARTER', 'rose', 2.5);
+                    }
+
+                    // Gaya dorong mesin (Torsi lebih besar di gigi 1 dan biting point)
+                    if (state.engineOn) {
+                        const torqueFactor = 0.45 + (state.rpm / state.maxRpm) * 0.85;
+                        const throttleBoost = 0.12 + state.gas * 0.95;
+                        const direction = Math.sign(ratio);
+                        // Truk berat: percepatan dibatasi agar tanjakan terasa menantang
+                        driveAccel = direction * (Math.abs(ratio) * 0.48) * engagement * throttleBoost * torqueFactor;
+                    }
+                }
+
+                // Efek panas kopling (Slip / Overheat) jika menahan setengah kopling dengan gas tinggi
+                const isSlipping = state.gear !== 0 && state.clutch >= 0.25 && state.clutch <= 0.65 && state.gas > 0.45;
+                if (isSlipping) {
+                    state.clutchTemp = Math.min(100, state.clutchTemp + dt * (18 * state.gas));
+                    if (state.clutchTemp > 75 && Math.random() < 0.08) {
+                        showAlert('Kopling Panas! Segera lepas atau kurangi gas', 'amber', 0.8);
+                    }
+                    if (state.clutchTemp >= 100) {
+                        triggerGameOver('🔥', 'KOPLING OVERHEAT!', 'Kampas kopling terbakar karena terlalu lama menahan setengah kopling dengan gas tinggi. Gunakan rem tangan saat berhenti di tanjakan.');
+                        return;
+                    }
+                } else {
+                    state.clutchTemp = Math.max(0, state.clutchTemp - dt * 10);
+                }
+            } else {
+                state.rpm = Math.max(0, state.rpm - dt * 2500);
+            }
+
+            // 3. Gaya gravitasi (menarik truk mundur di tanjakan) & gesekan
+            const gravityAccel = -g * sinA * 0.68; // Beban muatan berat
+            const dragAccel = -state.v * 0.28;
+            let totalAccel = driveAccel + gravityAccel + dragAccel;
+
+            // 4. Gaya Pengereman (Rem Kaki & Handbrake)
+            const brakePower = (state.brake * 11.0) + (state.handbrake ? 14.0 : 0);
+            let nextV = state.v + totalAccel * dt;
+
+            if (brakePower > 0) {
+                if (Math.abs(nextV) < brakePower * dt) {
+                    nextV = 0;
+                } else {
+                    nextV -= Math.sign(nextV) * brakePower * dt;
+                }
+            }
+
+            // Batas kecepatan maksimum
+            const maxSpeed = 14;
+            nextV = Math.max(-6, Math.min(maxSpeed, nextV));
+
+            // Simpan percepatan untuk goyangan muatan
+            const actualAccel = (nextV - state.v) / Math.max(0.001, dt);
+            state.v = nextV;
+            state.x += state.v * dt;
+            state.wheelRot += state.v * dt * 2.2;
+
+            // Batas mundur paling awal
+            if (state.x < 4) {
+                state.x = 4;
+                state.v = Math.max(0, state.v);
+            }
+
+            // 5. Fisika goyangan muatan kayu di bak belakang
+            const tiltTarget = -actualAccel * 0.035 + sinA * 0.4;
+            const spring = (tiltTarget - state.cargoTilt) * 18;
+            state.cargoVel = (state.cargoVel + spring * dt) * 0.88;
+            state.cargoTilt += state.cargoVel * dt;
+            state.cargoTilt = Math.max(-0.35, Math.min(0.35, state.cargoTilt));
+
+            // 6. Peringatan mundur terlalu jauh di tanjakan
+            if (state.v < -0.6 && sinA > 0.1) {
+                if (state.rollbackStart === null) state.rollbackStart = state.x;
+                const distBack = state.rollbackStart - state.x;
+                if (distBack > 2.5) {
+                    showAlert('AWAS MUNDUR! Injak REM / HB', 'rose', 0.5);
+                }
+                if (distBack > 7.5) {
+                    triggerGameOver('⚠️', 'TRUK TERGELINCIR MUNDUR', 'Truk mundur terlalu jauh di tanjakan curam! Coba tahan rem tangan lalu angkat kopling ke area kuning sambil tambah gas.');
+                    return;
+                }
+            } else if (state.v >= 0.2) {
+                state.rollbackStart = null;
+            }
+
+            // 7. Cek Zona Wajib Berhenti di Tanjakan (STOP Zone)
+            let inZone = null;
+            for (const z of STOP_ZONES) {
+                if (!z.cleared && state.x >= z.xStart && state.x <= z.xEnd) {
+                    inZone = z;
+                    break;
+                }
+                // Jika kelewat tanpa berhenti
+                if (!z.cleared && state.x > z.xEnd) {
+                    state.x = z.xEnd - 1;
+                    state.v = 0;
+                    showAlert(`Wajib berhenti di ${z.label} (3 detik)!`, 'rose', 1.8);
+                    inZone = z;
+                    break;
+                }
+            }
+
+            if (inZone) {
+                state.activeStopZone = inZone;
+                stopOverlay.classList.remove('hidden');
+                if (Math.abs(state.v) < 0.25) {
+                    inZone.timer = Math.max(0, inZone.timer - dt);
+                    stopCountdown.textContent = `${inZone.timer.toFixed(1)}s`;
+                    if (inZone.timer <= 0) {
+                        inZone.cleared = true;
+                        stopOverlay.classList.add('hidden');
+                        showAlert(`${inZone.label} Selesai! Lanjutkan menanjak!`, 'emerald', 2.0);
+                        audio.playTone(520, 0.2, 'triangle');
+                    }
+                } else {
+                    stopCountdown.textContent = 'BERHENTI!';
+                }
+            } else {
+                state.activeStopZone = null;
+                stopOverlay.classList.add('hidden');
+            }
+
+            // 8. Cek Garis Finis
+            if (state.x >= FINISH_X) {
+                triggerGameOver('🏆', 'MISI BERHASIL!', 'Hebat! Kamu berhasil mengendalikan kopling manual dengan muatan berat melewati semua tanjakan curam dan zona stop-and-go.', true);
+                return;
+            }
+
+            // Kurangi getaran layar dan timer alert
+            state.shake = Math.max(0, state.shake - dt * 25);
+            if (state.alertTimer > 0) {
+                state.alertTimer -= dt;
+                if (state.alertTimer <= 0) bannerAlert.classList.add('hidden');
+            }
+
+            // Update audio mesin
+            audio.update(state.rpm, state.engineOn, state.gas);
+        }
+
+        /**
+         * RENDER HUD & VISUAL CANVAS
+         */
+        function updateHUD() {
+            const gearText = state.gear === 0 ? 'N' : (state.gear === -1 ? 'R' : state.gear);
+            hudGear.textContent = gearText;
+            hudSpeed.textContent = Math.abs(state.v * 3.6).toFixed(0);
+            hudRpmText.textContent = `${Math.round(state.rpm)} RPM`;
+
+            const rpmPct = Math.min(100, (state.rpm / state.maxRpm) * 100);
+            hudRpmBar.style.width = `${rpmPct}%`;
+            if (rpmPct > 82) {
+                hudRpmBar.className = 'h-full bg-red-500 transition-all duration-75';
+                hudRpmText.className = 'text-[10px] text-red-400 font-mono ml-1';
+            } else if (rpmPct > 55) {
+                hudRpmBar.className = 'h-full bg-amber-400 transition-all duration-75';
+                hudRpmText.className = 'text-[10px] text-amber-300 font-mono ml-1';
+            } else {
+                hudRpmBar.className = 'h-full bg-emerald-500 transition-all duration-75';
+                hudRpmText.className = 'text-[10px] text-emerald-400 font-mono ml-1';
+            }
+
+            hudClutchTemp.style.width = `${state.clutchTemp}%`;
+            hudClutchTemp.className = state.clutchTemp > 75
+                ? 'h-full bg-red-500 transition-all duration-100'
+                : (state.clutchTemp > 45 ? 'h-full bg-amber-400 transition-all duration-100' : 'h-full bg-sky-400 transition-all duration-100');
+
+            const pctDist = Math.max(0, Math.min(100, ((state.x - 8) / (FINISH_X - 8)) * 100));
+            hudProgress.style.width = `${pctDist}%`;
+            hudDistText.textContent = `${Math.round(pctDist)}%`;
+
+            const slopePct = Math.round(Math.tan(state.angle) * 100);
+            hudSlope.textContent = `${slopePct}%`;
+
+            if (state.engineOn) {
+                hudStatusBadge.textContent = 'MESIN ON';
+                hudStatusBadge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            } else {
+                hudStatusBadge.textContent = 'STALL / MATI';
+                hudStatusBadge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-red-500/30 text-red-300 border border-red-500/60 animate-pulse-fast';
+            }
+        }
+
+        function drawWorld() {
+            const w = canvas.width;
+            const h = canvas.height;
+
+            // Latar langit pegunungan
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+            skyGrad.addColorStop(0, '#0f172a');
+            skyGrad.addColorStop(0.55, '#1e3a5f');
+            skyGrad.addColorStop(1, '#334155');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Efek kamera mengikuti truk
+            const shakeX = (Math.random() - 0.5) * state.shake;
+            const shakeY = (Math.random() - 0.5) * state.shake;
+            const camX = state.x - (w * 0.28) / SCALE;
+            const camY = getRoadHeight(state.x) - (h * 0.28) / SCALE;
+
+            const toScreenX = wx => (wx - camX) * SCALE + shakeX;
+            const toScreenY = wy => h - (wy - camY) * SCALE - h * 0.1 + shakeY;
+
+            // Gunung siluet parallax di belakang
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.moveTo(0, h);
+            for (let px = 0; px <= w + 40; px += 40) {
+                const hill = Math.sin((px + camX * 2) * 0.008) * 45 + Math.cos((px + camX * 1.5) * 0.015) * 25;
+                ctx.lineTo(px, h * 0.55 + hill);
+            }
+            ctx.lineTo(w, h);
+            ctx.closePath();
+            ctx.fill();
+
+            // Gambar Badan Jalan
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            const startX = Math.floor(camX - 2);
+            const endX = Math.ceil(camX + w / SCALE + 4);
+            ctx.moveTo(toScreenX(startX), h + 50);
+            for (let wx = startX; wx <= endX; wx += 1) {
+                ctx.lineTo(toScreenX(wx), toScreenY(getRoadHeight(wx)));
+            }
+            ctx.lineTo(toScreenX(endX), h + 50);
+            ctx.closePath();
+            ctx.fill();
+
+            // Permukaan Aspal
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 10;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let wx = startX; wx <= endX; wx += 1) {
+                const sx = toScreenX(wx);
+                const sy = toScreenY(getRoadHeight(wx));
+                if (wx === startX) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            }
+            ctx.stroke();
+
+            // Garis Marka Putus-putus
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([12, 12]);
+            ctx.beginPath();
+            for (let wx = startX; wx <= endX; wx += 1) {
+                const sx = toScreenX(wx);
+                const sy = toScreenY(getRoadHeight(wx));
+                if (wx === startX) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Gambar Zona Wajib Berhenti (STOP Zone)
+            for (const z of STOP_ZONES) {
+                const sx1 = toScreenX(z.xStart);
+                const sx2 = toScreenX(z.xEnd);
+                const sy1 = toScreenY(getRoadHeight(z.xStart));
+                const sy2 = toScreenY(getRoadHeight(z.xEnd));
+
+                ctx.strokeStyle = z.cleared ? '#22c55e' : '#ef4444';
+                ctx.lineWidth = 12;
+                ctx.beginPath();
+                ctx.moveTo(sx1, sy1);
+                ctx.lineTo(sx2, sy2);
+                ctx.stroke();
+
+                // Tiang Rambu STOP
+                const midX = (z.xStart + z.xEnd) / 2;
+                const rx = toScreenX(midX);
+                const ry = toScreenY(getRoadHeight(midX));
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(rx, ry);
+                ctx.lineTo(rx, ry - 48);
+                ctx.stroke();
+
+                ctx.fillStyle = z.cleared ? '#16a34a' : '#dc2626';
+                ctx.beginPath();
+                ctx.roundRect(rx - 26, ry - 68, 52, 22, 6);
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 10px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(z.cleared ? 'OK ✓' : z.label, rx, ry - 54);
+            }
+
+            // Garis Finis
+            const fx = toScreenX(FINISH_X);
+            const fy = toScreenY(getRoadHeight(FINISH_X));
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx, fy - 70);
+            ctx.stroke();
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(fx, fy - 70, 36, 22);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 10px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('FINIS', fx + 18, fy - 56);
+
+            // GAMBAR TRUK & MUATAN BERAT
+            const tx = toScreenX(state.x);
+            const ty = toScreenY(getRoadHeight(state.x));
+
+            ctx.save();
+            ctx.translate(tx, ty);
+            ctx.rotate(-state.angle);
+
+            // Bayangan di bawah truk
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.fillRect(-38, -4, 76, 6);
+
+            // Bak Truk Belakang
+            ctx.fillStyle = '#b45309';
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-42, -32, 48, 18, 3);
+            ctx.fill();
+            ctx.stroke();
+
+            // Muatan Berat (Kotak Kayu yang bergoyang)
+            ctx.save();
+            ctx.translate(-18, -32);
+            ctx.rotate(state.cargoTilt);
+            // Kotak 1
+            ctx.fillStyle = '#92400e';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.5;
+            ctx.fillRect(-18, -20, 20, 20);
+            ctx.strokeRect(-18, -20, 20, 20);
+            // Kotak 2
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(3, -18, 17, 18);
+            ctx.strokeRect(3, -18, 17, 18);
+            // Label berat
+            ctx.fillStyle = '#fef08a';
+            ctx.font = 'bold 8px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('5T', -8, -7);
+            ctx.restore();
+
+            // Kabin Truk
+            ctx.fillStyle = '#0ea5e9';
+            ctx.beginPath();
+            ctx.roundRect(8, -44, 30, 30, [4, 10, 2, 2]);
+            ctx.fill();
+            // Kaca Depan
+            ctx.fillStyle = '#bae6fd';
+            ctx.beginPath();
+            ctx.roundRect(22, -40, 12, 14, [2, 6, 1, 1]);
+            ctx.fill();
+            // Lampu Depan
+            ctx.fillStyle = state.engineOn ? '#fef08a' : '#475569';
+            ctx.fillRect(35, -24, 4, 6);
+            // Lampu Rem Belakang
+            ctx.fillStyle = (state.brake > 0.1 || state.handbrake) ? '#ff2a2a' : '#7f1d1d';
+            ctx.fillRect(-44, -22, 4, 6);
+
+            // Roda Belakang & Depan
+            const drawWheel = (wx) => {
+                ctx.save();
+                ctx.translate(wx, -11);
+                ctx.rotate(state.wheelRot);
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.arc(0, 0, 11, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(0, 0, 5, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-5, 0);
+                ctx.lineTo(5, 0);
+                ctx.stroke();
+                ctx.restore();
+            };
+            drawWheel(-24);
+            drawWheel(22);
+
+            ctx.restore();
+        }
+
+        function gameLoop(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            updatePhysics(dt);
+            updateHUD();
+            drawWorld();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = function () {
+            resizeCanvas();
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
